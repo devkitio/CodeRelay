@@ -1,0 +1,10 @@
+node_modules/
+dist/
+logs/
+.env
+.env.*.local
+projects.config.json
+tokens.config.json
+*.log
+*.tmp
+.DS_Store

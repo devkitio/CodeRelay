@@ -1,0 +1,16 @@
+[Unit]
+Description=CodeRelay Read-Only Code Collaboration Gateway (MCP & A2A)
+After=network.target
+
+[Service]
+Type=simple
+# 按实际部署目录修改 WorkingDirectory
+WorkingDirectory=/path/to/CodeRelay
+ExecStart=/usr/bin/env node dist/index.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=default.target

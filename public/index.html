@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CodeRelay 控制台 · 全语言代码协作网关</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-badge">CR</div>
+          <div>
+            <h1>CodeRelay 控制台</h1>
+            <p class="subtitle">全语言 AST 解析 · 只读多仓库 MCP 与标准 A2A 协议统一管理（开关热生效 · 缓存自动刷新）</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" id="serviceStatus">运行中</span>
+          <button type="button" class="btn btn-secondary" id="refreshBtn">刷新并重检</button>
+          <button type="button" class="btn btn-primary" id="addProjectBtn">+ 添加项目</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- 指标概览 -->
+      <section class="stats-grid">
+        <article class="stat-card">
+          <span class="stat-label">受管项目状态</span>
+          <strong class="stat-value" id="statTotal">-</strong>
+          <span class="stat-hint" id="statReadyHint">独立持久化到 projects.config.json</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">已开启 MCP</span>
+          <strong class="stat-value accent-blue" id="statMcp">-</strong>
+          <span class="stat-hint" id="statMcpHint">Streamable HTTP（11 工具 + Resources + Prompts）</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">已开启 A2A</span>
+          <strong class="stat-value accent-teal" id="statA2a">-</strong>
+          <span class="stat-hint">Agent Card + JSON-RPC + SSE 流式</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">局域网接入地址</span>
+          <div class="lan-select-row">
+            <select id="lanIpSelect" aria-label="选择局域网 IP"></select>
+          </div>
+          <span class="stat-hint" id="statTokenHint">Bearer Token 鉴权已启用</span>
+        </article>
+      </section>
+
+      <!-- 项目协议权限表 -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>项目权限控制与健康状态</h2>
+            <p class="panel-desc">
+              关闭任意项目的 MCP 或 A2A 开关后立即拦截对应请求；单项目目录失效自动离线降级，不影响其他项目。
+            </p>
+          </div>
+          <span class="badge-muted" id="callCountBadge">近期调用 0 次</span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="project-table">
+            <thead>
+              <tr>
+                <th>项目名称 / ID / 状态</th>
+                <th>技术栈 / 语言与分支</th>
+                <th>文档 / 代码</th>
+                <th>只读白名单目录</th>
+                <th class="center">MCP 开关</th>
+                <th class="center">A2A 开关</th>
+                <th class="right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="projectTableBody">
+              <tr>
+                <td colspan="7" class="empty-cell">正在加载受管项目...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 接入配置一键复制 + 在线调试台（MCP & A2A） -->
+      <section class="split-grid">
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>跨端客户端接入配置</h2>
+              <p class="panel-desc">根据上方选定的网卡 IP 生成；默认占位符，可按需勾选填入主 Token。</p>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="includeRealTokenToggle" />
+              <span>填入本机主 Token</span>
+            </label>
+          </div>
+
+          <div class="tabs" id="snippetTabs">
+            <button type="button" class="tab active" data-tab="http-mcp">Antigravity / HTTP MCP</button>
+            <button type="button" class="tab" data-tab="codex">Codex CLI</button>
+            <button type="button" class="tab" data-tab="deepseek">DeepSeek (mcp-remote)</button>
+            <button type="button" class="tab" data-tab="a2a">A2A 协议接入</button>
+            <button type="button" class="tab" data-tab="cascade">跨服务 MCP 级联示例</button>
+          </div>
+
+          <div class="code-box-wrap">
+            <pre class="code-box" id="snippetCode"></pre>
+            <button type="button" class="btn btn-secondary btn-sm copy-btn" id="copySnippetBtn">
+              复制配置
+            </button>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>在线协议调试台</h2>
+              <p class="panel-desc">支持直接在控制台调试 11 个全语言 MCP 只读工具与 A2A 任务动作。</p>
+            </div>
+            <div class="tabs compact-tabs" id="playgroundModeTabs">
+              <button type="button" class="tab active" data-mode="mcp">MCP 工具调试</button>
+              <button type="button" class="tab" data-mode="a2a">A2A 任务调试</button>
+            </div>
+          </div>
+
+          <!-- MCP 调试表单 -->
+          <form id="mcpTestForm" class="test-form">
+            <div class="two-col">
+              <div class="form-row">
+                <label for="mcpToolSelect">选择 MCP 工具</label>
+                <select id="mcpToolSelect">
+                  <option value="list_projects">list_projects（项目与语言概览）</option>
+                  <option value="inspect_endpoint">inspect_endpoint（AST 接口契约聚合）</option>
+                  <option value="find_symbol">find_symbol（AST 跨语言符号查找）</option>
+                  <option value="get_file_outline">get_file_outline（AST 文件符号大纲）</option>
+                  <option value="list_endpoints">list_endpoints（多语言端点清单与漂移）</option>
+                  <option value="recent_changes">recent_changes（Git 近期变更）</option>
+                  <option value="list_api_docs">list_api_docs（最新文档列表）</option>
+                  <option value="read_api_doc">read_api_doc（读取文档/大纲）</option>
+                  <option value="search_api_docs">search_api_docs（搜索文档）</option>
+                  <option value="search_code">search_code（全语言代码搜索）</option>
+                  <option value="read_code">read_code（读取/列举源码）</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="mcpTemplateProject">快速填充目标项目</label>
+                <select id="mcpTemplateProject">
+                  <option value="">不限定项目</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="mcpArgsInput">工具参数（JSON）</label>
+              <textarea id="mcpArgsInput" rows="4" class="mono-textarea">{}</textarea>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="fillMcpExampleBtn">填充示例参数</button>
+              <button type="submit" class="btn btn-primary btn-sm" id="runMcpTestBtn">执行 MCP 调用</button>
+            </div>
+          </form>
+
+          <!-- A2A 调试表单 -->
+          <form id="a2aTestForm" class="test-form" hidden>
+            <div class="two-col">
+              <div class="form-row">
+                <label for="testProjectSelect">目标项目</label>
+                <select id="testProjectSelect">
+                  <option value="">全部已启用 A2A 的项目</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="testA2aActionSelect">A2A 动作</label>
+                <select id="testA2aActionSelect">
+                  <option value="">自动（有提问走 query，留空走 overview）</option>
+                  <option value="inspect_endpoint">inspect_endpoint（AST 接口聚合）</option>
+                  <option value="find_symbol">find_symbol（AST 符号查找）</option>
+                  <option value="file_outline">file_outline（AST 文件大纲）</option>
+                  <option value="recent_changes">recent_changes（近期 Git 变更）</option>
+                  <option value="list_endpoints">list_endpoints（端点清单与漂移）</option>
+                  <option value="overview">overview（项目概览）</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="testQueryInput">提问或关键字</label>
+              <div class="input-group">
+                <input
+                  id="testQueryInput"
+                  type="text"
+                  placeholder="例如：/api/order 或 CreateOrderReq（file_outline 请填源码相对路径）"
+                />
+                <button type="submit" class="btn btn-primary" id="runA2aTestBtn">发送 A2A</button>
+              </div>
+            </div>
+          </form>
+
+          <pre class="code-box test-output" id="playgroundOutput">选择 MCP 工具或切换 A2A 模式查看真实响应结果...</pre>
+        </article>
+      </section>
+
+      <!-- 多具名 Token 权限管理 -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>调用凭证管理（多具名 Token）</h2>
+            <p class="panel-desc">
+              除主密钥外，可为不同业务服务或协作者签发独立 Token，限定可访问的项目范围与协议权限（持久化仅保存 SHA-256 哈希）。
+            </p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="addTokenBtn">+ 签发具名 Token</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>凭证名称</th>
+                <th>预览</th>
+                <th>可访问项目范围</th>
+                <th>协议权限</th>
+                <th>状态</th>
+                <th>最近使用</th>
+                <th class="right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="tokensTableBody">
+              <tr>
+                <td colspan="7" class="empty-cell">暂无具名 Token（当前仅使用主环境变量 Token）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 实时审计日志 -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>近期协议调用审计日志</h2>
+            <p class="panel-desc">记录脱敏来源 IP、凭证名称、工具/动作、成功状态与错误信息，支持异常筛选。</p>
+          </div>
+          <div class="log-filters">
+            <select id="logProtocolFilter" aria-label="按协议筛选">
+              <option value="">全部协议</option>
+              <option value="MCP">MCP</option>
+              <option value="A2A">A2A</option>
+            </select>
+            <select id="logProjectFilter" aria-label="按项目筛选">
+              <option value="">全部项目</option>
+            </select>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="logOnlyErrorsToggle" />
+              <span>仅看失败/拦截</span>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="logAutoRefreshToggle" />
+              <span>5s 自动刷新</span>
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshLogsBtn">刷新日志</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>协议</th>
+                <th>调用方凭证</th>
+                <th>来源 IP</th>
+                <th>操作</th>
+                <th>目标项目</th>
+                <th>结果</th>
+                <th>耗时</th>
+                <th>摘要 / 错误</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody">
+              <tr>
+                <td colspan="9" class="empty-cell">暂无协议调用记录</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- 添加/编辑项目弹窗 -->
+    <dialog id="projectModal" class="modal">
+      <form id="projectForm" class="modal-card">
+        <div class="modal-header">
+          <h3 id="modalTitle">添加受管项目</h3>
+          <button type="button" class="icon-btn" id="closeModalBtn" aria-label="关闭">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="form-row">
+            <label for="projRootInput">项目根目录绝对路径</label>
+            <div class="input-group">
+              <input
+                id="projRootInput"
+                type="text"
+                required
+                placeholder="/path/to/your-repo"
+              />
+              <button type="button" class="btn btn-secondary" id="probeBtn">自动探测</button>
+            </div>
+            <span class="field-hint">点击“自动探测”可自动识别多语言技术栈（Node/TS、Go、Python、Java、Rust、PHP 等）与白名单目录</span>
+          </div>
+
+          <div class="two-col">
+            <div class="form-row">
+              <label for="projIdInput">项目 ID（唯一标识）</label>
+              <input id="projIdInput" type="text" required placeholder="例如 demo-shop" />
+            </div>
+            <div class="form-row">
+              <label for="projNameInput">项目名称</label>
+              <input id="projNameInput" type="text" required placeholder="例如 DemoShopWeb" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="projStackInput">技术栈</label>
+            <input id="projStackInput" type="text" required placeholder="例如 Go + Gin / Python + FastAPI / Vue 3 + TypeScript" />
+          </div>
+
+          <div class="form-row">
+            <label for="projDescInput">项目职责简述（展示在 A2A Agent Card 中）</label>
+            <input id="projDescInput" type="text" placeholder="可选：简述主要业务模块" />
+          </div>
+
+          <div class="two-col">
+            <div class="form-row">
+              <label for="projDocsRootsInput">只读文档目录（逗号分隔）</label>
+              <input id="projDocsRootsInput" type="text" value="docs/api" />
+            </div>
+            <div class="form-row">
+              <label for="projCodeRootsInput">只读代码目录（逗号分隔）</label>
+              <input id="projCodeRootsInput" type="text" required placeholder="src/api, src/types" />
+            </div>
+          </div>
+
+          <div class="two-col">
+            <label class="checkbox-inline">
+              <input id="projEnableMcp" type="checkbox" checked />
+              <span>启用 MCP 协议访问</span>
+            </label>
+            <label class="checkbox-inline">
+              <input id="projEnableA2a" type="checkbox" checked />
+              <span>启用 A2A 协议访问</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelModalBtn">取消</button>
+          <button type="submit" class="btn btn-primary" id="saveProjectBtn">保存并立即生效</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- 项目体检弹窗 -->
+    <dialog id="healthModal" class="modal">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="healthModalTitle">项目目录与文档体检</h3>
+          <button type="button" class="icon-btn" id="closeHealthModalBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <pre class="code-box" id="healthReportOutput">正在扫描...</pre>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" id="okHealthModalBtn">关闭</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 签发具名 Token 弹窗 -->
+    <dialog id="tokenModal" class="modal">
+      <form id="tokenForm" class="modal-card">
+        <div class="modal-header">
+          <h3>签发具名调用凭证</h3>
+          <button type="button" class="icon-btn" id="closeTokenModalBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-row">
+            <label for="tokenNameInput">凭证名称（显示在审计日志中）</label>
+            <input id="tokenNameInput" type="text" required placeholder="例如 backend-order-service" />
+          </div>
+          <div class="form-row">
+            <label for="tokenProjectsInput">允许访问的项目 ID（逗号分隔，留空表示全部项目 *）</label>
+            <input id="tokenProjectsInput" type="text" placeholder="留空表示 *，或输入如 demo-shop, demo-admin" />
+          </div>
+          <div class="two-col">
+            <label class="checkbox-inline">
+              <input id="tokenAllowMcp" type="checkbox" checked />
+              <span>允许调用 MCP</span>
+            </label>
+            <label class="checkbox-inline">
+              <input id="tokenAllowA2a" type="checkbox" checked />
+              <span>允许调用 A2A</span>
+            </label>
+          </div>
+          <div id="tokenCreatedBanner" class="secret-banner" hidden>
+            <div class="secret-title">新 Token 已生成（仅本次显示完整明文，请立即复制保存）：</div>
+            <div class="input-group">
+              <input id="tokenPlainOutput" type="text" readonly />
+              <button type="button" class="btn btn-secondary btn-sm" id="copyNewTokenBtn">复制</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelTokenModalBtn">关闭</button>
+          <button type="submit" class="btn btn-primary">立即签发</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- 远程管理口令认证弹窗 -->
+    <dialog id="adminAuthModal" class="modal">
+      <form id="adminAuthForm" class="modal-card">
+        <div class="modal-header">
+          <h3>管理员身份验证</h3>
+        </div>
+        <div class="modal-body">
+          <p class="panel-desc" style="margin-bottom: 12px">
+            当前服务启用了远程管理模式，请输入环境变量 <code>ADMIN_AUTH_TOKEN</code> 进行登录（仅保存在当前标签页会话）。
+          </p>
+          <div class="form-row">
+            <label for="adminAuthInput">管理员口令</label>
+            <input id="adminAuthInput" type="password" required placeholder="输入 ADMIN_AUTH_TOKEN" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary">登录控制台</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" hidden></div>
+    <script src="/app.js"></script>
+  </body>
+</html>
